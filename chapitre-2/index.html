@@ -108,6 +108,13 @@
   .pick.chosen{background:rgba(255,107,157,.22);border-color:var(--accent);transform:scale(1.02);}
   .pick:disabled{cursor:default;}
   .pick:disabled:not(.chosen){opacity:.4;}
+  .intro{text-align:center;font-size:1rem;font-weight:600;margin:4px 0 8px;line-height:1.4;}
+  #ask p{color:var(--text);font-weight:600;font-size:.98rem;line-height:1.4;}
+  #ask textarea{width:100%;resize:none;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:var(--card2);
+    color:var(--text);font:inherit;font-size:16px;padding:12px;outline:none;}
+  #ask textarea:focus{border-color:var(--accent);}
+  .send{margin-top:10px;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:10px 26px;font-weight:700;font-size:.95rem;cursor:pointer;}
+  .send:disabled{background:var(--card2);color:var(--muted);cursor:default;}
   .thanks{font-weight:700;color:var(--accent2);margin-top:6px;display:none;}
   .thanks.show{display:block;}
   @media (prefers-reduced-motion:reduce){.c,.quiz,.defs li{transition:none;}.grid.shake{animation:none;}}
@@ -116,6 +123,7 @@
 <body>
 <div class="wrap">
   <h1 id="title"></h1>
+  <p class="intro" id="intro"></p>
   <p class="sub" id="subtitle"></p>
 
   <div class="clue" id="clue"><span class="tag" id="clueTag"></span><span class="txt" id="clueTxt"></span></div>
@@ -130,6 +138,7 @@
 
   <p class="lockmsg" id="lockmsg"></p>
   <div class="quiz locked" id="quiz"></div>
+  <div class="choice" id="ask"><p id="askText"></p><textarea id="askInput" rows="2"></textarea><button class="send" id="askSend"></button></div>
   <div class="choice" id="choice"><h2 id="chTitle"></h2><p id="chText"></p><div id="chOpts"></div><div class="thanks" id="chThanks"></div></div>
 </div>
 <input id="kb" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Clavier">
@@ -140,6 +149,7 @@
    ========================================================= */
 const CONFIG = {
   title: "2e Chapitre : Notre Prime en vrai de vrai",
+  intro: "Que des refs que tu devrais avoir, replonge toi dans tes plus tendres souvenirs mon bébé d'amour.",
   subtitle: "Touche une case pour écrire. Chaque case rose contient le numéro d'une définition et la flèche indique le sens du mot.",
 
   // Les mots et leur définition. La grille se construit toute seule à partir de cette liste.
@@ -186,6 +196,15 @@ const CONFIG = {
 
   endMessage: "", // laisse "" pour afficher juste le score
 
+  // Question libre : s'affiche en même temps que les dates, juste au-dessus. Sa réponse t'est envoyée.
+  // Laisse text: "" pour ne pas l'afficher.
+  question: {
+    text: "C'est très niche mais est-ce que tu te rappelles du smiley associé a ton contact sur mon tel ? Sur snap essentiellement je crois",
+    placeholder: "Écris ta réponse ici…",
+    button: "Envoyer",
+    sent: "✓ Envoyé",
+  },
+
   // Le choix final : s'affiche une fois le quiz fini. Son choix t'est envoyé (notif + Sheet).
   // Laisse options: [] pour ne pas l'afficher.
   choice: {
@@ -221,6 +240,7 @@ notify(`👀 Chapitre ${CHAPITRE} ouvert (${device})`,"Ouverture");
 
 $('title').textContent=CONFIG.title;
 $('subtitle').textContent=CONFIG.subtitle;
+$('intro').textContent=CONFIG.intro||''; $('intro').hidden=!CONFIG.intro;
 
 // ---------- Construction automatique de la grille ----------
 const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z]/g,'');
@@ -518,7 +538,20 @@ quizEl.appendChild(resetBtn);
 
 // --- Choix final ---
 const CH=CONFIG.choice||{options:[]};
+function showAsk(){
+  const Q=CONFIG.question; if(!Q||!Q.text) return;
+  $('askText').textContent=Q.text; $('askInput').placeholder=Q.placeholder||''; $('askSend').textContent=Q.button||'Envoyer';
+  $('askSend').disabled=true;
+  $('askInput').addEventListener('input',()=>{ if(!$('askInput').disabled) $('askSend').disabled=!$('askInput').value.trim(); });
+  $('askSend').addEventListener('click',()=>{
+    const v=$('askInput').value.trim(); if(!v) return;
+    $('askInput').disabled=true; $('askSend').disabled=true; $('askSend').textContent=Q.sent||'✓';
+    notify(`💬 Réponse à la question : ${v}`,"Réponse question",v);
+  });
+  $('ask').classList.add('show');
+}
 function showChoice(){
+  showAsk();
   if(!CH.options||!CH.options.length) return;
   $('chTitle').textContent=CH.title||''; $('chTitle').hidden=!CH.title; $('chText').textContent=CH.text||'';
   const box=$('chOpts'); box.innerHTML='';
@@ -538,7 +571,7 @@ function showChoice(){
     box.appendChild(bt);
   });
   $('choice').classList.add('show');
-  setTimeout(()=>$('choice').scrollIntoView({behavior:'smooth',block:'center'}),400);
+  setTimeout(()=>($('ask').classList.contains('show')?$('ask'):$('choice')).scrollIntoView({behavior:'smooth',block:'center'}),400);
 }
 
 let answered=0, score=0; const picks=[];
