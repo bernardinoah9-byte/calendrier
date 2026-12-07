@@ -161,8 +161,24 @@ const CONFIG = {
   // et se révèlent au fur et à mesure. Laisse "" pour ne pas en mettre.
   mystery: "Passionnel",
 
-  // Change ce nombre pour obtenir une autre disposition de la grille
-  seed: 187,
+  // Disposition fixe de la grille, calculée pour avoir le plus de croisements possible.
+  // Si tu changes un mot, vide cette liste (layout: []) : la grille se recalculera toute seule.
+  layout: [
+    { word: "CHEMISE", r: 2, c: 5, dir: "V" },
+    { word: "GUCCI", r: 2, c: 2, dir: "H" },
+    { word: "CHORIZO", r: 6, c: 1, dir: "H" },
+    { word: "HUMILIATION", r: 6, c: 2, dir: "V" },
+    { word: "KUDURO", r: 1, c: 3, dir: "V" },
+    { word: "BORDELIQUE", r: 5, c: 7, dir: "V" },
+    { word: "VERT", r: 9, c: 6, dir: "H" },
+    { word: "GOUDES", r: 4, c: 1, dir: "H" },
+    { word: "OLIVE", r: 15, c: 2, dir: "H" },
+    { word: "INSUPPORTABLE", r: 1, c: 9, dir: "V" }
+  ],
+  seed: 187, // utilisé seulement si layout est vide
+
+  // Une lettre offerte dans chaque mot qui ne croise qu'un seul autre mot
+  giveLetters: true,
 
   // Les questions. correct = numéro de la bonne réponse (0 = la 1ère).
   // Pas de quiz pour ce chapitre : laisse la liste vide. (Même format qu'au chapitre 1 si tu en veux un.)
@@ -268,7 +284,15 @@ function tryLayout(rand,order){
     }
   }
   const b=bbox();
-  return {m,placed,b,missing:todo.length,score:-todo.length*1e4 - b.w*b.h - Math.max(0,b.w-10)*200 - (b.h/b.w)*60};
+  // Croisements : on veut que chaque mot en croise le plus possible d'autres
+  let cross=0; const per=new Map();
+  for(const [kk,x] of m){ if(x.t==='L'&&x.dirs.size===2){ cross++; } }
+  placed.forEach(p=>{ const [dr,dc]=D[p.dir]; let n=0;
+    for(let i=0;i<ENTRIES[p.idx].word.length;i++){ const x=get(p.r+dr*i,p.c+dc*i); if(x.dirs.size===2) n++; }
+    per.set(p.idx,n); });
+  const minPer=Math.min(...per.values());
+  return {m,placed,b,cross,minPer,missing:todo.length,
+    score:-todo.length*1e4 + cross*60 + minPer*80 - b.w*b.h - Math.max(0,b.w-10)*200 - (b.h/b.w)*60};
 }
 function makeLayout(){
   const rand=rng(CONFIG.seed|0); let best=null;
@@ -285,7 +309,23 @@ function makeLayout(){
   }
   return best;
 }
-const LAY=makeLayout();
+function fixedLayout(list){
+  const m=new Map(), key=(r,c)=>r+','+c, placed=[];
+  for(const it of list){
+    const idx=ENTRIES.findIndex((e,i)=>e.word===norm(it.word)&&!placed.some(p=>p.idx===i)); if(idx<0) return null;
+    const [dr,dc]=D[it.dir], w=ENTRIES[idx].word;
+    const kk=key(it.r-dr,it.c-dc); const k=m.get(kk)||{t:'K'}; k[it.dir]=idx; m.set(kk,k);
+    for(let i=0;i<w.length;i++){ const ck=key(it.r+dr*i,it.c+dc*i); let x=m.get(ck);
+      if(x&&(x.t!=='L'||x.ch!==w[i])) return null;
+      if(!x){x={t:'L',ch:w[i],dirs:new Set()}; m.set(ck,x);} x.dirs.add(it.dir); }
+    placed.push({idx,r:it.r,c:it.c,dir:it.dir});
+  }
+  if(placed.length!==ENTRIES.length) return null;
+  let r0=1e9,r1=-1e9,c0=1e9,c1=-1e9;
+  for(const k of m.keys()){const [r,c]=k.split(',').map(Number); r0=Math.min(r0,r);r1=Math.max(r1,r);c0=Math.min(c0,c);c1=Math.max(c1,c);}
+  return {m,placed,missing:0,b:{r0,r1,c0,c1,w:c1-c0+1,h:r1-r0+1}};
+}
+const LAY=(CONFIG.layout&&CONFIG.layout.length&&fixedLayout(CONFIG.layout))||makeLayout();
 if(LAY.missing) console.warn("Certains mots n'ont pas pu être placés : change CONFIG.seed ou un mot.");
 
 // ---------- Affichage ----------
@@ -334,6 +374,19 @@ if(MYST){
     pick.forEach((k,i)=>{ const sp=document.createElement('span'); const n=document.createElement('i'); n.textContent=i+1;
       sp.appendChild(n); sp.appendChild(document.createElement('b')); $('mrow').appendChild(sp); });
   }
+}
+
+// ---------- Lettres offertes ----------
+if(CONFIG.giveLetters){
+  WORDS.forEach(w=>{
+    const crossings=w.cells.filter(k=>state[k].words.length>1).length;
+    if(crossings>1) return;
+    // une lettre au milieu du mot, qui n'est ni un croisement ni une case du mot mystère
+    const free=w.cells.map((k,i)=>({k,i})).filter(({k})=>state[k].words.length===1&&!MCELLS.includes(k));
+    if(!free.length) return;
+    free.sort((a,b)=>Math.abs(a.i-(w.cells.length-1)/2)-Math.abs(b.i-(w.cells.length-1)/2));
+    const k=free[0].k; state[k].val=state[k].ch; state[k].locked=true; state[k].given=true;
+  });
 }
 
 const defsEl=$('defs');
